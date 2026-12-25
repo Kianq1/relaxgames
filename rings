@@ -1,0 +1,27 @@
+<!DOCTYPE html><html><head><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1"><style>*{box-sizing:border-box}body{margin:0;background:#101020;color:white;font:16px system-ui;overflow:hidden}canvas{display:block;width:100vw;height:100dvh}#panel{position:fixed;inset:0;display:grid;place-content:center;text-align:center;background:#101020aa}button{border:0;border-radius:30px;background:white;color:#171729;font-weight:bold;padding:15px 28px;font-size:18px}#hud{position:fixed;top:14px;left:0;width:100%;text-align:center;pointer-events:none;text-shadow:0 2px 5px #000;font-weight:700}#reset{position:fixed;bottom:12px;right:12px;padding:9px 16px;font-size:13px;opacity:.7}</style></head><body><canvas id="c"></canvas><div id="hud">0 / 100</div><div id="panel"><h1>RING ESCAPE</h1><button id="start">▶ Start</button></div><button id="reset">Restart</button><script>
+const c=document.querySelector('canvas'),g=c.getContext('2d'),hud=document.querySelector('#hud'),panel=document.querySelector('#panel');let W,H,dpr,active=false,done=0,x,y,vx,vy,rings,zoom,last=0,ac;const N=100,space=28,base=40,screenBall=6,wall=1.5,TAU=Math.PI*2;
+function resize(){W=innerWidth;H=innerHeight;dpr=Math.min(devicePixelRatio||1,2);c.width=W*dpr;c.height=H*dpr;g.setTransform(dpr,0,0,dpr,0,0)}addEventListener('resize',resize);resize();
+function ballRadius(){return screenBall/Math.max(zoom,.46)}
+function reset(){done=0;x=0;y=0;vx=112;vy=75;zoom=2.6;rings=Array.from({length:N},(_,i)=>({r:base+i*space,a:i>=40?1.2+(i-40)*.006:Math.random()*TAU,s:i>=40?.18:(i%2?1:-1)*(.35+Math.random()*.35),gap:i>=40?1.8:1.65,alive:true}));hud.textContent='0 / 100'}
+function ding(i){if(!ac)return;let t=ac.currentTime,o=ac.createOscillator(),v=ac.createGain();o.type='sine';o.frequency.value=300*Math.pow(2,i/36);v.gain.setValueAtTime(.16,t);v.gain.exponentialRampToValueAtTime(.001,t+.23);o.connect(v);v.connect(ac.destination);o.start(t);o.stop(t+.24)}
+function start(){try{ac=ac||new (window.AudioContext||window.webkitAudioContext)();ac.resume()}catch(e){}reset();active=true;panel.style.display='none'}document.querySelector('#start').onclick=start;document.querySelector('#reset').onclick=start;reset();
+function diff(a,b){return Math.atan2(Math.sin(a-b),Math.cos(a-b))}
+function step(dt){
+const ball=ballRadius();
+// Gradually increase speed as rings are cleared, without steering.
+let speed=Math.hypot(vx,vy),target=(300+done*.6)/Math.max(zoom,.025);
+// Compensate for camera zoom: constant apparent speed, faster world speed.
+if(speed>0){let next=speed+(target-speed)*Math.min(1,dt*4);vx*=next/speed;vy*=next/speed}
+for(const r of rings)r.a+=r.s*dt;let ox=x,oy=y;x+=vx*dt;y+=vy*dt;
+// Test every nearby ring, not just the first. Substeps prevent tunnelling.
+for(const r of rings){if(!r.alive)continue;let d=Math.hypot(x,y);if(Math.abs(d-r.r)>ball+wall+2)continue;let a=Math.atan2(y,x),delta=diff(a,r.a),half=r.gap/2;let cx,cy;
+if(Math.abs(delta)>=half){cx=r.r*Math.cos(a);cy=r.r*Math.sin(a)}else{let edge=r.a+(delta<0?-half:half);cx=r.r*Math.cos(edge);cy=r.r*Math.sin(edge)}
+let dx=x-cx,dy=y-cy,dist=Math.hypot(dx,dy),limit=ball+wall;
+if(dist<limit){let nx=dist>1e-8?dx/dist:Math.cos(a),ny=dist>1e-8?dy/dist:Math.sin(a);let svx=-r.s*cy,svy=r.s*cx;let dot=(vx-svx)*nx+(vy-svy)*ny;if(dot<0){vx-=2*dot*nx;vy-=2*dot*ny}x+=nx*(limit-dist+.05);y+=ny*(limit-dist+.05)}
+}
+// A ring disappears only after the whole ball has crossed its opening.
+let oldD=Math.hypot(ox,oy),newD=Math.hypot(x,y);
+for(const r of rings){if(!r.alive)continue;let threshold=r.r+ball+wall;if(oldD<=threshold&&newD>threshold){let a=Math.atan2(y,x);if(Math.abs(diff(a,r.a))<r.gap/2){r.alive=false;ding(done);done++;hud.textContent=done+' / 100';if(done===N){active=false;panel.innerHTML='<h1>All 100 escaped!</h1><button id="again">Play again</button>';panel.style.display='grid';document.querySelector('#again').onclick=start}}}}
+}
+function draw(t){let dt=Math.min((t-last)/1000||0,.05);last=t;if(active){let n=Math.max(1,Math.ceil(dt*Math.max(1000,Math.hypot(vx,vy)/1.5)));for(let j=0;j<n&&active;j++)step(dt/n)}const ball=ballRadius();let r=rings.find(q=>q.alive);let extent=Math.max(r?r.r+space*2:base,Math.hypot(x,y)+ball*3);let target=Math.max(.46,Math.min(2.6,Math.min(W,H)*.43/extent));zoom+=(target-zoom)*Math.min(1,dt*2);let hue=(done*13+235)%360;g.fillStyle=`hsl(${hue},48%,12%)`;g.fillRect(0,0,W,H);g.save();g.translate(W/2,H/2);g.scale(zoom,zoom);for(let i=0;i<N;i++){let q=rings[i];if(!q.alive)continue;if(q.r*zoom>Math.hypot(W,H))continue;g.beginPath();g.arc(0,0,q.r,q.a+q.gap/2,q.a+TAU-q.gap/2);g.strokeStyle=`hsl(${(hue+i*5)%360},85%,65%)`;g.lineWidth=wall*2;g.lineCap='round';g.stroke()}g.shadowColor='#fff';g.shadowBlur=12;g.fillStyle='#fff';g.beginPath();g.arc(x,y,ball,0,TAU);g.fill();g.restore();requestAnimationFrame(draw)}requestAnimationFrame(draw);
+</script></body></html>
