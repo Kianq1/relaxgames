@@ -1,0 +1,97 @@
+
+<!DOCTYPE html>
+<html>
+<head>
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<style>
+*{box-sizing:border-box;touch-action:none}
+body{margin:0;background:#080817;color:white;font-family:Arial;overflow:hidden}
+canvas{display:block;width:100vw;height:100dvh}
+#ui{position:fixed;top:15px;left:0;width:100%;text-align:center;pointer-events:none}
+h2{margin:5px;font-size:23px;letter-spacing:4px}
+p{font-size:12px;opacity:.65}
+#controls{position:fixed;bottom:15px;width:100%;display:flex;justify-content:center;gap:8px}
+button{border:1px solid #ffffff35;background:#15152c;color:white;border-radius:20px;padding:12px 18px;font-size:14px}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="ui"><h2>NEON SAND</h2><p>Drag to pour glowing sand</p></div>
+<div id="controls">
+<button onclick="clearSand()">Reset</button>
+<button onclick="sound()">🔊 Sound</button>
+<button onclick="colorMode()">🎨 Color</button>
+<button onclick="document.documentElement.requestFullscreen?.()">⛶</button>
+</div>
+<script>
+const c=document.getElementById('c'),ctx=c.getContext('2d');
+let w,h,cols,rows,grid,particles=[],down=false,mx=0,my=0;
+let hue=190,mode=0,muted=false,audio;
+const s=4;
+function resize(){
+w=c.width=innerWidth;h=c.height=innerHeight;
+cols=Math.floor(w/s);rows=Math.floor((h-75)/s);
+grid=new Uint16Array(cols*rows);
+}
+resize();window.onresize=resize;
+function clearSand(){grid.fill(0)}
+function colorMode(){mode=(mode+1)%4;hue=[190,320,35,120][mode]}
+function sound(){
+muted=!muted;
+if(!muted){audio=new AudioContext();audio.resume()}
+}
+function tone(){
+if(muted||!audio)return;
+let o=audio.createOscillator(),g=audio.createGain();
+o.type='sine';o.frequency.value=220*Math.pow(2,Math.floor(Math.random()*8)/12);
+g.gain.setValueAtTime(.025,audio.currentTime);
+g.gain.exponentialRampToValueAtTime(.0001,audio.currentTime+.18);
+o.connect(g);g.connect(audio.destination);o.start();o.stop(audio.currentTime+.2);
+}
+function pour(){
+let x=Math.floor(mx/s),y=Math.floor(my/s);
+for(let n=0;n<12;n++){
+let a=x+Math.floor(Math.random()*9)-4,b=y+Math.floor(Math.random()*4);
+if(a>=0&&a<cols&&b>=0&&b<rows){
+let i=b*cols+a;
+if(!grid[i])grid[i]=1+Math.floor(hue%360);
+}}
+hue=(hue+.35)%360;
+}
+c.onpointerdown=e=>{down=true;mx=e.clientX;my=e.clientY;c.setPointerCapture(e.pointerId);if(!audio&&!muted){audio=new AudioContext();audio.resume()}tone()};
+c.onpointermove=e=>{mx=e.clientX;my=e.clientY};
+c.onpointerup=c.onpointercancel=()=>down=false;
+function move(){
+for(let y=rows-2;y>=0;y--){
+let reverse=Math.random()<.5;
+for(let k=0;k<cols;k++){
+let x=reverse?cols-1-k:k,i=y*cols+x;
+if(!grid[i])continue;
+let j=i+cols;
+if(grid[j]){
+let d=Math.random()<.5?-1:1;
+if(x+d>=0&&x+d<cols&&!grid[j+d])j+=d;
+else if(x-d>=0&&x-d<cols&&!grid[j-d])j-=d;
+else continue;
+}
+grid[j]=grid[i];grid[i]=0;
+}}
+}
+let frame=0;
+function draw(){
+ctx.fillStyle='#080817';ctx.fillRect(0,0,w,h);
+if(down&&my< h-75){pour();if(frame%9===0)tone()}
+move();
+for(let i=0;i<grid.length;i++){
+if(!grid[i])continue;
+let x=i%cols*s,y=Math.floor(i/cols)*s;
+ctx.fillStyle=`hsl(${grid[i]-1} 95% 60%)`;
+ctx.fillRect(x,y,s,s);
+}
+ctx.fillStyle='#ffffff25';ctx.fillRect(0,rows*s,w,2);
+frame++;requestAnimationFrame(draw);
+}
+draw();
+</script>
+</body>
+</html>
