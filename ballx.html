@@ -1,0 +1,471 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta name="viewport"
+content="width=device-width,initial-scale=1">
+<title>Neon Ball Multiplier</title>
+
+<style>
+*{
+    margin:0;
+    padding:0;
+    box-sizing:border-box;
+}
+
+body{
+    background:#070919;
+    color:white;
+    font-family:Arial,sans-serif;
+    overflow:hidden;
+    touch-action:none;
+}
+
+canvas{
+    display:block;
+    width:100vw;
+    height:100vh;
+}
+
+#hud{
+    position:fixed;
+    top:15px;
+    left:0;
+    width:100%;
+    text-align:center;
+    pointer-events:none;
+}
+
+#count{
+    font-size:32px;
+    font-weight:bold;
+    text-shadow:0 0 18px #a875ff;
+}
+
+#controls{
+    position:fixed;
+    bottom:18px;
+    width:100%;
+    display:flex;
+    justify-content:center;
+    gap:10px;
+}
+
+button{
+    background:#181b36;
+    border:1px solid #7770be;
+    color:white;
+    padding:12px 18px;
+    border-radius:15px;
+    font-size:15px;
+    cursor:pointer;
+}
+</style>
+</head>
+
+<body>
+
+<canvas id="game"></canvas>
+
+<div id="hud">
+    <div id="count">Balls: 1</div>
+</div>
+
+<div id="controls">
+    <button onclick="restart()">↻ Restart</button>
+    <button onclick="toggleSound()">🔊 Sound</button>
+    <button onclick="fullscreen()">⛶ Fullscreen</button>
+</div>
+
+<script>
+const canvas=document.getElementById("game");
+const ctx=canvas.getContext("2d");
+
+let W,H;
+let balls=[];
+let gates=[];
+let particles=[];
+let pegs=[];
+let sound=true;
+let audio;
+let last=0;
+let hue=0;
+let total=1;
+let frame=0;
+
+const MAX_BALLS=250;
+const notes=[0,2,4,7,9,12,14,16,19,21,24];
+
+function resize(){
+    W=innerWidth;
+    H=innerHeight;
+    const d=Math.min(devicePixelRatio||1,2);
+    canvas.width=W*d;
+    canvas.height=H*d;
+    ctx.setTransform(d,0,0,d,0,0);
+}
+
+function playNote(index,volume=.07){
+    if(!sound)return;
+
+    try{
+        audio=audio||new AudioContext();
+        if(audio.state==="suspended")audio.resume();
+
+        const osc=audio.createOscillator();
+        const gain=audio.createGain();
+        const t=audio.currentTime;
+
+        const note=notes[Math.abs(index)%notes.length];
+        osc.frequency.value=261.63*Math.pow(2,note/12);
+        osc.type="sine";
+
+        gain.gain.setValueAtTime(volume,t);
+        gain.gain.exponentialRampToValueAtTime(.001,t+.22);
+
+        osc.connect(gain);
+        gain.connect(audio.destination);
+        osc.start(t);
+        osc.stop(t+.23);
+    }catch(e){}
+}
+
+function ball(x,y,h){
+    return{
+        x,y,
+        vx:(Math.random()-.5)*3,
+        vy:1,
+        r:Math.max(4,Math.min(9,W/48)),
+        h:h??Math.random()*360,
+        trail:[],
+        passed:new Set(),
+        hit:0
+    };
+}
+
+function restart(){
+    balls=[ball(W*.5,H*.12,285)];
+    gates=[];
+    particles=[];
+    pegs=[];
+    total=1;
+
+    const gw=Math.min(W*.35,140);
+
+    for(let i=0;i<4;i++){
+        gates.push({
+            x:W*(i%2?.69:.31),
+            y:H*(.28+i*.16),
+            w:gw,
+            mult:i===2?3:2,
+            h:[190,285,35,145][i],
+            flash:0,
+            id:i
+        });
+    }
+
+    for(let i=0;i<4;i++){
+        for(let j=0;j<5;j++){
+            pegs.push({
+                x:W*(.12+j*.19)+(i%2?W*.035:0),
+                y:H*(.37+i*.16),
+                r:Math.max(3,W*.012),
+                flash:0
+            });
+        }
+    }
+}
+
+function burst(x,y,h,n){
+    for(let i=0;i<n;i++){
+        const a=Math.random()*Math.PI*2;
+        const s=1+Math.random()*4;
+        particles.push({
+            x,y,
+            vx:Math.cos(a)*s,
+            vy:Math.sin(a)*s,
+            life:1,
+            h
+        });
+    }
+}
+
+function multiply(b,g){
+    g.flash=1;
+    b.passed.add(g.id);
+
+    const extra=Math.min(g.mult-1,MAX_BALLS-balls.length);
+
+    for(let i=0;i<extra;i++){
+        const child=ball(
+            b.x+(Math.random()-.5)*12,
+            b.y+5,
+            (b.h+35+i*25)%360
+        );
+
+        child.vx=(Math.random()-.5)*5;
+        child.vy=1.5;
+        child.passed=new Set(b.passed);
+        balls.push(child);
+        total++;
+    }
+
+    burst(b.x,g.y,g.h,12);
+    playNote(g.id+4,.06);
+}
+
+function update(dt){
+    const step=Math.min(dt/16.67,2);
+
+    for(const b of balls){
+        b.trail.push({x:b.x,y:b.y});
+        if(b.trail.length>9)b.trail.shift();
+
+        const oldY=b.y;
+
+        b.vy+=.20*step;
+        b.vy=Math.min(b.vy,10);
+        b.x+=b.vx*step;
+        b.y+=b.vy*step;
+        b.vx*=.998;
+
+        if(b.x<b.r){
+            b.x=b.r;
+            b.vx=Math.abs(b.vx)*.9;
+        }
+
+        if(b.x>W-b.r){
+            b.x=W-b.r;
+            b.vx=-Math.abs(b.vx)*.9;
+        }
+
+        for(const g of gates){
+            if(oldY<g.y && b.y>=g.y &&
+               Math.abs(b.x-g.x)<g.w/2 &&
+               !b.passed.has(g.id)){
+                multiply(b,g);
+            }
+        }
+
+        for(const p of pegs){
+            const dx=b.x-p.x;
+            const dy=b.y-p.y;
+            const dist=Math.hypot(dx,dy);
+            const min=b.r+p.r;
+
+            if(dist<min && dist>0){
+                const nx=dx/dist;
+                const ny=dy/dist;
+                const dot=b.vx*nx+b.vy*ny;
+
+                b.x=p.x+nx*min;
+                b.y=p.y+ny*min;
+
+                if(dot<0){
+                    b.vx-=1.75*dot*nx;
+                    b.vy-=1.75*dot*ny;
+                    p.flash=1;
+
+                    if(frame%5===0 && b.hit<=0){
+                        playNote(Math.floor(b.x/W*15),.025);
+                        b.hit=15;
+                    }
+                }
+            }
+        }
+
+        if(b.hit>0)b.hit--;
+
+        if(b.y>H*.89){
+            b.y=H*.89-b.r;
+            b.vy=-Math.abs(b.vy)*.72;
+            b.vx+=(Math.random()-.5)*1.3;
+
+            if(Math.abs(b.vy)>1 && b.hit<=0){
+                playNote(Math.floor(b.x/W*12),.02);
+                b.hit=12;
+            }
+        }
+    }
+
+    for(const p of particles){
+        p.x+=p.vx*step;
+        p.y+=p.vy*step;
+        p.vy+=.04*step;
+        p.life-=.025*step;
+    }
+
+    particles=particles.filter(p=>p.life>0);
+
+    for(const g of gates)g.flash*=.94;
+    for(const p of pegs)p.flash*=.92;
+}
+
+function draw(){
+    const bg=ctx.createLinearGradient(0,0,0,H);
+    bg.addColorStop(0,"#09091e");
+    bg.addColorStop(.5,"#14102c");
+    bg.addColorStop(1,"#060a19");
+    ctx.fillStyle=bg;
+    ctx.fillRect(0,0,W,H);
+
+    // Background grid
+    ctx.strokeStyle="rgba(150,140,255,.045)";
+    ctx.lineWidth=1;
+
+    for(let x=0;x<W;x+=32){
+        ctx.beginPath();
+        ctx.moveTo(x,0);
+        ctx.lineTo(x,H);
+        ctx.stroke();
+    }
+
+    for(let y=0;y<H;y+=32){
+        ctx.beginPath();
+        ctx.moveTo(0,y);
+        ctx.lineTo(W,y);
+        ctx.stroke();
+    }
+
+    // Multiplier gates
+    for(const g of gates){
+        ctx.save();
+        ctx.shadowBlur=18+g.flash*25;
+        ctx.shadowColor=`hsl(${g.h},100%,65%)`;
+        ctx.fillStyle=`hsla(${g.h},90%,55%,.15)`;
+        ctx.strokeStyle=`hsl(${g.h},95%,65%)`;
+        ctx.lineWidth=2;
+
+        ctx.beginPath();
+        ctx.roundRect(g.x-g.w/2,g.y-14,g.w,28,10);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle="white";
+        ctx.font="bold 19px Arial";
+        ctx.textAlign="center";
+        ctx.textBaseline="middle";
+        ctx.fillText("×"+g.mult,g.x,g.y);
+        ctx.restore();
+    }
+
+    // Bouncy pegs
+    for(const p of pegs){
+        ctx.save();
+        ctx.shadowBlur=10+p.flash*20;
+        ctx.shadowColor="#6cddff";
+        ctx.fillStyle="#87dfff";
+        ctx.beginPath();
+        ctx.arc(p.x,p.y,p.r,0,Math.PI*2);
+        ctx.fill();
+        ctx.restore();
+    }
+
+    // Balls and trails
+    for(const b of balls){
+        for(let i=0;i<b.trail.length;i++){
+            const t=b.trail[i];
+            const a=(i+1)/b.trail.length;
+
+            ctx.fillStyle=`hsla(${b.h},100%,65%,${a*.22})`;
+            ctx.beginPath();
+            ctx.arc(t.x,t.y,b.r*a,0,Math.PI*2);
+            ctx.fill();
+        }
+
+        ctx.save();
+        ctx.shadowBlur=13;
+        ctx.shadowColor=`hsl(${b.h},100%,60%)`;
+
+        const grad=ctx.createRadialGradient(
+            b.x-b.r*.35,b.y-b.r*.4,0,
+            b.x,b.y,b.r
+        );
+
+        grad.addColorStop(0,"white");
+        grad.addColorStop(.3,`hsl(${b.h},100%,75%)`);
+        grad.addColorStop(1,`hsl(${b.h},90%,42%)`);
+
+        ctx.fillStyle=grad;
+        ctx.beginPath();
+        ctx.arc(b.x,b.y,b.r,0,Math.PI*2);
+        ctx.fill();
+        ctx.restore();
+    }
+
+    // Sparkles
+    for(const p of particles){
+        ctx.fillStyle=`hsla(${p.h},100%,70%,${p.life})`;
+        ctx.beginPath();
+        ctx.arc(p.x,p.y,3*p.life,0,Math.PI*2);
+        ctx.fill();
+    }
+
+    // Bottom floor
+    ctx.save();
+    ctx.shadowBlur=16;
+    ctx.shadowColor="#8b5cf6";
+    ctx.strokeStyle="#a78bfa";
+    ctx.lineWidth=3;
+    ctx.beginPath();
+    ctx.moveTo(0,H*.89);
+    ctx.lineTo(W,H*.89);
+    ctx.stroke();
+    ctx.restore();
+
+    document.getElementById("count").textContent=
+        "Balls: "+balls.length;
+}
+
+function loop(t){
+    const dt=last?t-last:16.67;
+    last=t;
+    frame++;
+
+    update(dt);
+    draw();
+
+    requestAnimationFrame(loop);
+}
+
+function toggleSound(){
+    sound=!sound;
+    document.querySelectorAll("button")[1].textContent=
+        sound?"🔊 Sound":"🔇 Muted";
+
+    if(sound)playNote(0);
+}
+
+function fullscreen(){
+    if(!document.fullscreenElement){
+        document.documentElement.requestFullscreen?.();
+    }else{
+        document.exitFullscreen?.();
+    }
+}
+
+canvas.addEventListener("pointerdown",e=>{
+    if(balls.length>=MAX_BALLS)return;
+
+    for(let i=0;i<3;i++){
+        if(balls.length>=MAX_BALLS)break;
+
+        const b=ball(e.clientX,e.clientY,Math.random()*360);
+        balls.push(b);
+        total++;
+    }
+
+    playNote(5);
+});
+
+window.addEventListener("resize",()=>{
+    resize();
+    restart();
+});
+
+resize();
+restart();
+requestAnimationFrame(loop);
+</script>
+
+</body>
+</html>
